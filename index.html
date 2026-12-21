@@ -716,6 +716,7 @@
           <p class="form-note">Prefer to talk? <a class="link-u" href="tel:+15615670239">(561) 567-0239</a></p>
         </div>
         <p class="form-status" role="status" aria-live="polite"></p>
+        <input type="checkbox" name="botcheck" tabindex="-1" autocomplete="off" aria-hidden="true" style="display:none">
       </form>
     </div>
   </section>
@@ -762,8 +763,10 @@
 <script>
 (function () {
   "use strict";
-  // Set to your form backend (e.g. a Formspree or Netlify Forms URL). Leave empty to show the phone fallback.
-  var FORM_ENDPOINT = "";
+  // Contact form backend: Web3Forms (https://web3forms.com) emails each request to the address the key was made for.
+  // Paste the access key here. While it is empty, the form asks people to call or text instead.
+  var WEB3FORMS_KEY = "";
+  var FORM_ENDPOINT = "https://api.web3forms.com/submit";
 
   var doc = document.documentElement;
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -826,14 +829,39 @@
     ev.preventDefault();
     status.className = "form-status";
     var data = new FormData(form);
-    var missing = ["name", "contact", "brand", "details"].filter(function (k) { return !String(data.get(k) || "").trim(); });
+    var val = function (k) { return String(data.get(k) || "").trim(); };
+    var missing = ["name", "contact", "brand", "details"].filter(function (k) { return !val(k); });
     if (missing.length) { status.classList.add("err"); status.textContent = "Please fill out every field so we can help."; return; }
-    if (!FORM_ENDPOINT) { status.classList.add("err"); status.textContent = "Online requests aren't connected yet. Please call or text (561) 567-0239."; return; }
+    if (!WEB3FORMS_KEY) { status.classList.add("err"); status.textContent = "Online requests aren't connected yet. Please call or text (561) 567-0239."; return; }
+    var done = function () {
+      form.reset(); brand.classList.remove("has-value");
+      status.classList.add("ok"); status.textContent = "Thank you. The Pure Brokers team will reach out shortly.";
+    };
+    // Bots tick the hidden box; act as if it worked and send nothing
+    if (data.get("botcheck")) { done(); return; }
+    var contact = val("contact");
+    var payload = {
+      access_key: WEB3FORMS_KEY,
+      subject: "New consultation request from " + val("name"),
+      from_name: "Pure Brokers website",
+      "Name": val("name"),
+      "Email or cell": contact,
+      "Brand": val("brand"),
+      "What they need": val("details"),
+      botcheck: false
+    };
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) payload.replyto = contact;
     var btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
-    fetch(FORM_ENDPOINT, { method: "POST", headers: { Accept: "application/json" }, body: data })
-      .then(function (r) { if (!r.ok) throw new Error(); form.reset(); brand.classList.remove("has-value"); status.classList.add("ok"); status.textContent = "Thank you. The Pure Brokers team will reach out shortly."; })
-      .catch(function () { status.classList.add("err"); status.textContent = "Something went wrong. Please call or text (561) 567-0239."; })
+    status.textContent = "Sending…";
+    fetch(FORM_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok || j.success === false) throw new Error(j.message || r.status); }); })
+      .then(done)
+      .catch(function () { status.className = "form-status err"; status.textContent = "Something went wrong. Please call or text (561) 567-0239."; })
       .finally(function () { btn.disabled = false; });
   });
 
